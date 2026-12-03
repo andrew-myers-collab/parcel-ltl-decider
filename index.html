@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Parcel vs LTL decider</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 0; padding: 12px; background: #f4f5f7; color: #1c1e21; }
+  h1 { font-size: 1.25rem; margin: 0 0 4px; }
+  .note { font-size: .85rem; color: #555; margin: 0 0 12px; }
+  .panels { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 12px; }
+  section { background: #fff; border: 1px solid #d0d4da; border-radius: 6px; padding: 12px; }
+  h2 { font-size: 1rem; margin: 0 0 8px; }
+  label { display: block; margin: 6px 0; font-size: .9rem; }
+  input[type=number], input[type=text] { width: 5.5em; }
+  table { border-collapse: collapse; width: 100%; font-size: .85rem; }
+  th, td { border-bottom: 1px solid #e3e6ea; padding: 3px 6px; text-align: right; }
+  th:first-child, td:first-child { text-align: left; }
+  textarea { width: 100%; box-sizing: border-box; height: 360px; font-family: ui-monospace, monospace; font-size: .8rem; }
+  button { margin: 6px 6px 0 0; padding: 4px 10px; }
+  .ok { color: #1a7f37; } .bad { color: #b42318; }
+  .decision { font-size: 1.1rem; font-weight: 600; margin: 4px 0 8px; }
+  tr.ltl td { background: #e8f1ff; }
+  .scroll { max-height: 320px; overflow: auto; }
+</style>
+</head>
+<body>
+<h1>Parcel vs LTL decider</h1>
+<p class="note">All rates are synthetic and editable. They are not any carrier's rates. Units are inches, pounds and US dollars.</p>
+<div class="panels">
+  <section id="shipment-panel">
+    <h2>1. Shipment</h2>
+    <table id="pieces">
+      <thead><tr><th>Qty</th><th>L in</th><th>W in</th><th>H in</th><th>Lb each</th><th></th></tr></thead>
+      <tbody></tbody>
+    </table>
+    <button type="button" id="add-piece">Add piece</button>
+    <label>Zone <input type="text" id="zone" value="4"></label>
+    <label><input type="checkbox" id="residential"> Residential delivery</label>
+    <label><input type="checkbox" id="liftgate"> Liftgate (LTL)</label>
+    <h2>Weight sweep</h2>
+    <label>From lb <input type="number" id="sw-from" value="100"> To lb <input type="number" id="sw-to" value="1000"> Step lb <input type="number" id="sw-step" value="10"></label>
+    <button type="button" id="run">Run</button>
+    <div id="ship-errors" class="bad"></div>
+  </section>
+  <section id="rates-panel">
+    <h2>2. Rates (JSON)</h2>
+    <textarea id="rates" spellcheck="false">
+{
+  "dim_divisor": 139,
+  "parcel": {
+    "max_weight_lb": 150,
+    "max_length_in": 108,
+    "max_length_plus_girth_in": 165,
+    "zones": {
+      "2": {"base": 9.00, "per_lb": 0.50},
+      "3": {"base": 10.00, "per_lb": 0.56},
+      "4": {"base": 11.00, "per_lb": 0.62},
+      "5": {"base": 12.00, "per_lb": 0.68},
+      "6": {"base": 13.00, "per_lb": 0.74},
+      "7": {"base": 14.00, "per_lb": 0.80},
+      "8": {"base": 15.00, "per_lb": 0.86}
+    },
+    "surcharges": {"residential": 4.50, "additional_handling": 18.00, "large_package": 95.00, "fuel_pct": 14.0},
+    "large_package_min_billable_lb": 90,
+    "discount_pct": 0
+  },
+  "ltl": {
+    "min_weight_lb": 100,
+    "min_charge": 60.00,
+    "zone_cwt": {"2": 16.0, "3": 20.0, "4": 24.0, "5": 28.0, "6": 32.0, "7": 36.0, "8": 40.0},
+    "class_factor": {
+      "50": 0.60, "55": 0.65, "60": 0.70, "65": 0.75, "70": 0.80, "85": 0.90, "100": 1.00,
+      "125": 1.20, "175": 1.50, "250": 1.90, "300": 2.30, "400": 2.80
+    },
+    "density_classes": [
+      {"min_pcf": 50, "class": "50"}, {"min_pcf": 35, "class": "55"}, {"min_pcf": 30, "class": "60"},
+      {"min_pcf": 22.5, "class": "65"}, {"min_pcf": 15, "class": "70"}, {"min_pcf": 12, "class": "85"},
+      {"min_pcf": 9, "class": "100"}, {"min_pcf": 6, "class": "125"}, {"min_pcf": 4, "class": "175"},
+      {"min_pcf": 2, "class": "250"}, {"min_pcf": 1, "class": "300"}, {"min_pcf": 0, "class": "400"}
+    ],
+    "weight_breaks": [
+      {"min_lb": 0, "factor": 1.00}, {"min_lb": 500, "factor": 0.85},
+      {"min_lb": 1000, "factor": 0.72}, {"min_lb": 2000, "factor": 0.60}
+    ],
+    "accessorials": {"liftgate": 65.00, "residential": 85.00, "fuel_pct": 22.0},
+    "discount_pct": 50
+  }
+}
+</textarea>
+    <button type="button" id="validate">Validate</button>
+    <button type="button" id="reset">Reset to default</button>
+    <div id="rates-msg"></div>
+  </section>
+  <section id="results-panel">
+    <h2>3. Results</h2>
+    <div id="decision" class="decision"></div>
+    <div id="reason"></div>
+    <table id="quotes">
+      <thead><tr><th>Line</th><th>Parcel</th><th>LTL</th></tr></thead>
+      <tbody></tbody>
+    </table>
+    <h2>Sweep</h2>
+    <div id="crossover"></div>
+    <div class="scroll">
+      <table id="sweep">
+        <thead><tr><th>Total lb</th><th>Mode</th><th>Parcel</th><th>LTL</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </section>
+</div>
+<script src="src/decider.js"></script>
+<script>
+(function () {
+  var D = window.Decider;
+  var KEY = 'parcel-ltl-decider.rates';
+  var $ = function (id) { return document.getElementById(id); };
+  var defaultText = $('rates').value;
+
+  function store(text) { try { localStorage.setItem(KEY, text); } catch (e) { /* storage is optional */ } }
+  function load() { try { return localStorage.getItem(KEY); } catch (e) { return null; } }
+
+  function addPiece(p) {
+    var tr = document.createElement('tr');
+    var vals = [p.qty, p.l, p.w, p.h, p.weight];
+    vals.forEach(function (v) {
+      var td = document.createElement('td');
+      var inp = document.createElement('input');
+      inp.type = 'number'; inp.step = 'any'; inp.value = v;
+      td.appendChild(inp); tr.appendChild(td);
+    });
+    var td = document.createElement('td');
+    var b = document.createElement('button');
+    b.type = 'button'; b.textContent = 'x';
+    b.onclick = function () { tr.remove(); };
+    td.appendChild(b); tr.appendChild(td);
+    $('pieces').tBodies[0].appendChild(tr);
+  }
+
+  function readShipment() {
+    var pieces = [];
+    Array.prototype.forEach.call($('pieces').tBodies[0].rows, function (tr) {
+      var n = tr.querySelectorAll('input');
+      pieces.push({ qty: Number(n[0].value), l: Number(n[1].value), w: Number(n[2].value), h: Number(n[3].value), weight: Number(n[4].value) });
+    });
+    return { pieces: pieces, zone: $('zone').value.trim(), residential: $('residential').checked, liftgate: $('liftgate').checked };
+  }
+
+  function readRates() {
+    try { return { rates: JSON.parse($('rates').value) }; }
+    catch (e) { return { error: 'Rates JSON is not valid: ' + e.message }; }
+  }
+
+  function setMsg(el, text, good) { el.textContent = text; el.className = good ? 'ok' : 'bad'; }
+
+  function validate() {
+    var r = readRates();
+    if (r.error) { setMsg($('rates-msg'), r.error, false); return null; }
+    var errs = D.validateRates(r.rates);
+    if (errs.length) { setMsg($('rates-msg'), errs.join('\n'), false); $('rates-msg').style.whiteSpace = 'pre-wrap'; return null; }
+    setMsg($('rates-msg'), 'Rates are valid.', true);
+    store($('rates').value);
+    return r.rates;
+  }
+
+  function row(tbody, cells, cls) {
+    var tr = document.createElement('tr');
+    if (cls) tr.className = cls;
+    cells.forEach(function (c) { var td = document.createElement('td'); td.textContent = c; tr.appendChild(td); });
+    tbody.appendChild(tr);
+  }
+
+  function run() {
+    var rates = validate();
+    $('ship-errors').textContent = '';
+    if (!rates) return;
+    var s = readShipment();
+    var errs = D.validateShipment(s, rates);
+    if (errs.length) { $('ship-errors').textContent = errs.join('; '); return; }
+    var d = D.decide(s, rates);
+    $('decision').textContent = 'Decision: ' + d.mode.toUpperCase() + (d.mode !== 'none' ? ' (saves ' + D.centsToText(d.savingsCents) + ')' : '');
+    $('reason').textContent = d.reason;
+    var qb = $('quotes').tBodies[0];
+    qb.innerHTML = '';
+    var all = {};
+    d.parcel.lines.forEach(function (l) { all[l.label] = all[l.label] || {}; all[l.label].p = l.cents; });
+    d.ltl.lines.forEach(function (l) { all[l.label] = all[l.label] || {}; all[l.label].l = l.cents; });
+    Object.keys(all).forEach(function (k) {
+      row(qb, [k, all[k].p === undefined ? '' : D.centsToText(all[k].p), all[k].l === undefined ? '' : D.centsToText(all[k].l)]);
+    });
+    row(qb, ['Total', d.parcel.eligible ? D.centsToText(d.parcel.cents) : 'n/a', d.ltl.eligible ? D.centsToText(d.ltl.cents) : 'n/a']);
+    row(qb, ['LTL class / density', '', d.ltl.freightClass + ' / ' + d.ltl.density.toFixed(2) + ' pcf']);
+    var rows = D.sweepWeight(s, rates, Number($('sw-from').value), Number($('sw-to').value), Number($('sw-step').value));
+    var sb = $('sweep').tBodies[0];
+    sb.innerHTML = '';
+    rows.forEach(function (r) { row(sb, [r.totalLb, r.mode.toUpperCase(), D.centsToText(r.parcelCents), D.centsToText(r.ltlCents)], r.mode); });
+    var c = D.crossover(rows);
+    $('crossover').textContent = c ? 'Crossover at ' + c.totalLb + ' lb: LTL ' + D.centsToText(c.ltlCents) + ' cheaper than parcel ' + D.centsToText(c.parcelCents) : 'No crossover in this range.';
+  }
+
+  var saved = load();
+  if (saved) $('rates').value = saved;
+  addPiece({ qty: 2, l: 48, w: 40, h: 48, weight: 500 });
+  $('add-piece').onclick = function () { addPiece({ qty: 1, l: 12, w: 12, h: 12, weight: 10 }); };
+  $('validate').onclick = validate;
+  $('reset').onclick = function () { $('rates').value = defaultText; setMsg($('rates-msg'), 'Default rates restored.', true); store(defaultText); };
+  $('run').onclick = run;
+  run();
+})();
+</script>
+</body>
+</html>
