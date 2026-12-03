@@ -1,5 +1,7 @@
 # parcel-ltl-decider
 
+[![ci](https://github.com/andrew-myers-collab/parcel-ltl-decider/actions/workflows/ci.yml/badge.svg)](https://github.com/andrew-myers-collab/parcel-ltl-decider/actions/workflows/ci.yml)
+
 A shipper must choose between sending a shipment as parcel boxes or as LTL (less-than-truckload) freight, and dimensional weight changes the answer. This tool computes billable weight, parcel cost, and LTL cost from editable rate tables, picks the cheaper eligible mode, and shows the weight at which the choice flips. Node 22, no dependencies, no build step.
 
 All rates and all sample data are synthetic. The rates are not any carrier's rates. The freight classes are a simplified teaching table, not NMFC.
